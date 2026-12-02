@@ -33,7 +33,7 @@ namespace MiniatureStudio
             Texture = new RenderTexture(Resolution, Resolution, 0, RenderTextureFormat.ARGB32,
                 RenderTextureReadWrite.sRGB) { name = "Paint", wrapMode = TextureWrapMode.Clamp };
             Texture.Create();
-            coverage = new RenderTexture(Resolution, Resolution, 0, RenderTextureFormat.R8,
+            coverage = new RenderTexture(Resolution, Resolution, 0, RenderTextureFormat.RHalf,
                 RenderTextureReadWrite.Linear) { name = "Stroke coverage", wrapMode = TextureWrapMode.Clamp };
             coverage.Create();
             FillGround();

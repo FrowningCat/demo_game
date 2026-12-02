@@ -20,6 +20,8 @@ namespace MiniatureStudio
         Material clay, stand, trim;
         PanelSettings settings;
         GameObject display;
+        const float StampSpacing = 0.45f; // In projected brush radii.
+        float spacingRemainder;
         Vector2? previousPoint;
         bool dragging, rotating;
         public PaintSurface Surface => paint;
@@ -142,17 +144,9 @@ namespace MiniatureStudio
             float pixels = hit ? ScreenRadius(contact.point) : 1;
             panel.ShowCursor(point, pixels, hit && overScene && !rotating);
             if (mouse.leftButton.wasPressedThisFrame) dragging = overScene && !rotating;
-            if (dragging && mouse.leftButton.isPressed && overScene && !rotating)
+            if (dragging && (mouse.leftButton.isPressed || mouse.leftButton.wasReleasedThisFrame) && overScene && !rotating)
             {
-                if (previousPoint.HasValue)
-                {
-                    Vector2 from = previousPoint.Value;
-                    float length = Vector2.Distance(from, point);
-                    int count = Mathf.CeilToInt(length / Mathf.Max(1, pixels * 0.45f));
-                    for (int i = 1; i <= count; i++) Stamp(Vector2.Lerp(from, point, (float)i / count));
-                }
-                else Stamp(point);
-                previousPoint = point;
+                SamplePath(point, hit ? pixels : ScreenRadius(model.transform.position));
             }
             else previousPoint = null;
             if (!mouse.leftButton.isPressed || rotating) EndStroke();
@@ -176,12 +170,32 @@ namespace MiniatureStudio
             return Vector3.Distance(view.WorldToScreenPoint(at), view.WorldToScreenPoint(at + view.transform.right * radius));
         }
 
+        void SamplePath(Vector2 point, float radiusPixels)
+        {
+            if (previousPoint.HasValue)
+            {
+                Vector2 from = previousPoint.Value;
+                float steps = Vector2.Distance(from, point) / Mathf.Max(1f, radiusPixels * StampSpacing);
+                float total = steps + spacingRemainder;
+                int count = Mathf.FloorToInt(total);
+                for (int i = 1; i <= count; i++)
+                    Stamp(Vector2.Lerp(from, point, (i - spacingRemainder) / steps));
+                spacingRemainder = total - count;
+            }
+            else
+            {
+                Stamp(point);
+                spacingRemainder = 0;
+            }
+            previousPoint = point;
+        }
+
         void Stamp(Vector2 point)
         {
             // Raycast all intermediate samples so an empty interval or a hidden part cannot bridge two hits.
             if (Physics.Raycast(view.ScreenPointToRay(point), out var hit, 100) && hit.collider == model)
                 paint.Stamp(model.transform.InverseTransformPoint(hit.point), panel.Radius, panel.Pigment,
-                    panel.Opacity, panel.Softness, model.transform.InverseTransformDirection(hit.normal));
+                    panel.DepositPerStamp, panel.Softness, model.transform.InverseTransformDirection(hit.normal));
         }
 
         void EndStroke()

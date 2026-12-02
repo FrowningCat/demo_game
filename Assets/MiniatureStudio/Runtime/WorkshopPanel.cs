@@ -13,7 +13,8 @@ namespace MiniatureStudio
         readonly Button undo, redo, shieldButton, sphereButton;
         Button selected;
         public float Radius { get; private set; } = 0.045f;
-        public float Opacity { get; private set; } = 1;
+        // Each sample leaves a partial coat even at full flow. Extra passes build on it.
+        public float DepositPerStamp { get; private set; } = 0.20f;
         public float Softness { get; private set; } = 0.35f;
         public Color Pigment { get; private set; }
         public float PixelScale { get; set; } = 1;
@@ -60,7 +61,7 @@ namespace MiniatureStudio
             body.Add(pigmentLabel);
             AddLabel(body, "Кисть", "section");
             SliderControl(body, "Размер", 1, 16, 5, " ед.", v => Radius = v * 0.009f);
-            SliderControl(body, "Прозрачность", 1, 100, 100, "%", v => Opacity = v / 100f);
+            SliderControl(body, "Подача краски", 1, 100, 100, "%", v => DepositPerStamp = 0.20f * v / 100f);
             SliderControl(body, "Мягкость", 0, 100, 35, "%", v => Softness = v / 100f);
             AddLabel(body, "История", "section");
             var history = Row(body, "actions");

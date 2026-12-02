@@ -105,12 +105,13 @@ namespace MiniatureStudio.Tests
             Stamp(field, .05f, .42f, .2f);
             var single = Pixel(paint, field.textureCoord);
             Stamp(field, .05f, .42f, .2f);
-            Assert.That(Pixel(paint, field.textureCoord), Is.EqualTo(single), "Same stroke");
+            var retraced = Pixel(paint, field.textureCoord);
+            Assert.That(retraced.g, Is.LessThan(single.g - 8), "Retracing within one stroke");
             paint.FinishStroke();
             Stamp(field, .05f, .42f, .2f);
             paint.FinishStroke();
             var twice = Pixel(paint, field.textureCoord);
-            Assert.That(twice.g, Is.LessThan(single.g - 8), "New glaze");
+            Assert.That(twice.g, Is.LessThan(retraced.g - 4), "New glaze");
 
             var path = Path.Combine(Application.temporaryCachePath, System.Guid.NewGuid() + ".mspaint");
             try
@@ -127,6 +128,40 @@ namespace MiniatureStudio.Tests
                 Assert.That(Mathf.Abs(Pixel(paint, field.textureCoord).g - twice.g), Is.LessThanOrEqualTo(2));
             }
             finally { if (File.Exists(path)) File.Delete(path); }
+        }
+
+        [UnityTest]
+        public IEnumerator RepeatedJadeAndCrossingPaletteColours()
+        {
+            yield return SceneManager.LoadSceneAsync("SampleScene");
+            yield return null;
+            var surface = Object.FindAnyObjectByType<Workshop>().Surface;
+            var mesh = GameObject.Find("Compass shield").GetComponent<MeshFilter>().sharedMesh;
+            var uv = new Vector2(.31f, .78f);
+            var position = SurfacePosition(mesh, uv);
+            Color32 jade = new(103, 153, 143, 255);
+            Color32 terracotta = new(189, 83, 61, 255);
+            Color32 sand = new(236, 214, 154, 255);
+            Color32 azure = new(88, 140, 174, 255);
+            Color32 Coat(Color color, float amount)
+            {
+                surface.Dab(position, .04f, color, amount);
+                surface.FinishStroke();
+                return Pixel(surface, uv);
+            }
+            var one = Coat(jade, .2f);
+            for (int i = 1; i < 10; i++) Coat(jade, .2f);
+            var ten = Pixel(surface, uv);
+            Assert.That(one.r - ten.r, Is.GreaterThan(25), "One versus ten separate jade coats");
+            Coat(terracotta, 1);
+            var orange = Coat(sand, .5f);
+            Assert.That(orange.g, Is.InRange((int)terracotta.g + 15, (int)sand.g - 15));
+            Assert.That((int)orange.r, Is.GreaterThan((int)orange.g + 25));
+            Coat(azure, 1);
+            var green = Coat(sand, .5f);
+            Assert.That(green.g, Is.GreaterThan(green.r + 4), "Blue and yellow mix toward green");
+            Assert.That(green.g, Is.GreaterThan(green.b + 4));
+            Debug.Log($"Shield pigment samples: jade x1 {one}, jade x10 {ten}, terracotta with sand {orange}, azure with sand {green}");
         }
 
         static Color32 Pixel(PaintSurface paint, Vector2 uv)

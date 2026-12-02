@@ -38,7 +38,13 @@ namespace MiniatureStudio.Tests
                 yield return Send(mouse, start, false);
                 yield return Send(mouse, start, true);
                 yield return Send(mouse, end, true);
-                yield return Send(mouse, end, false);
+                var firstPass = CentrePixel(surface, camera, model, centre);
+                // Keep LMB held. Revisiting the same place adds paint, even before a new undo entry.
+                for (int pass = 2; pass <= 10; pass++)
+                    yield return Send(mouse, pass % 2 == 0 ? start : end, true);
+                var tenthPass = CentrePixel(surface, camera, model, centre);
+                Assert.That(firstPass.g - tenthPass.g, Is.GreaterThan(14), "Repeated drag at default flow");
+                yield return Send(mouse, start, false);
                 Assert.That(surface.CanUndo, Is.True, $"Mouse {mouse.position.ReadValue()}, centre {centre}, screen {Screen.width} x {Screen.height}, active {Mouse.current == mouse}, hit {model.Raycast(camera.ScreenPointToRay(centre), out _, 100)}");
                 var result = surface.ReadPixels();
                 try
@@ -48,7 +54,7 @@ namespace MiniatureStudio.Tests
                         var ray = camera.ScreenPointToRay(Vector2.Lerp(start, end, i / 20f));
                         Assert.That(model.Raycast(ray, out var hit, 100), Is.True);
                         var color = result.GetPixelBilinear(hit.textureCoord.x, hit.textureCoord.y);
-                        Assert.That(color.r - color.g, Is.GreaterThan(0.1f), "Gap in fast stroke, sample " + i);
+                        Assert.That(color.r - color.g, Is.GreaterThan(0.035f), "Gap in fast stroke, sample " + i);
                     }
                 }
                 finally { Object.Destroy(result); }
@@ -74,6 +80,14 @@ namespace MiniatureStudio.Tests
                 settings.editorInputBehaviorInPlayMode = oldRouting;
 #endif
             }
+        }
+
+        static Color32 CentrePixel(PaintSurface surface, Camera camera, MeshCollider model, Vector2 centre)
+        {
+            Assert.That(model.Raycast(camera.ScreenPointToRay(centre), out var hit, 100), Is.True);
+            var image = surface.ReadPixels();
+            try { return image.GetPixelBilinear(hit.textureCoord.x, hit.textureCoord.y); }
+            finally { Object.Destroy(image); }
         }
 
         static IEnumerator Send(Mouse mouse, Vector2 position, bool pressed)
