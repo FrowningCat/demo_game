@@ -25,3 +25,10 @@
 .primary:hover { background-color:rgb(231,209,176); }
 .message { margin-top:9px; white-space:normal; }
 #brush-cursor { position:absolute; border-width:1px; border-color:rgba(255,255,255,0.9); border-radius:999px; display:none; }
+
+.current-colour { flex-direction: row; align-items: center; margin: 3px 0 6px 0; }
+#current-pigment { width: 18px; height: 18px; border-radius: 9px; margin-right: 6px; }
+#custom-colour { color: rgb(224,225,222); margin: 4px 0; }
+#colour-square { height: 106px; margin: 4px 0; overflow: hidden; }
+#colour-marker { position: absolute; width: 10px; height: 10px; margin-left: -5px; margin-top: -5px; border-width: 2px; border-color: white; border-radius: 5px; }
+#palette-hue .unity-base-slider__tracker { height: 8px; }

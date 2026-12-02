@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 
 namespace MiniatureStudio.Tests
 {
@@ -65,6 +66,51 @@ namespace MiniatureStudio.Tests
                     yield return null;
                     yield return null;
                 }
+                var root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+                var picker = root.Q<Foldout>("custom-colour");
+                picker.value = true;
+                var hue = root.Q<SliderInt>("palette-hue");
+                hue.value = 127;
+                var chip = root.Q<VisualElement>("current-pigment");
+                Color32 custom = chip.style.backgroundColor.value;
+                Assert.That(custom.g, Is.GreaterThan(custom.r));
+                picker.value = false;
+
+                Assert.That(model.Raycast(camera.ScreenPointToRay(centre), out var sampleHit, 100), Is.True);
+                var painted = surface.ReadPixels();
+                Color32 sampled;
+                try
+                {
+                    var uv = sampleHit.textureCoord;
+                    sampled = painted.GetPixel((int)(uv.x * painted.width), (int)(uv.y * painted.height));
+                }
+                finally { Object.Destroy(painted); }
+                var dropper = root.Q<Button>("eyedropper");
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = dropper;
+                    dropper.SendEvent(submit);
+                }
+                yield return null;
+                Assert.That(dropper.ClassListContains("primary"), Is.True);
+                var miss = new Vector2(2, Screen.height - 2);
+                yield return Send(mouse, miss, true);
+                yield return Send(mouse, miss, false);
+                Assert.That(dropper.ClassListContains("primary"), Is.True, "Picking the background must keep the tool active.");
+                yield return Send(mouse, centre, true);
+                yield return Send(mouse, centre, false);
+                Assert.That(dropper.ClassListContains("primary"), Is.False);
+                Assert.That((Color32)chip.style.backgroundColor.value, Is.EqualTo(sampled));
+                Assert.That(surface.SampleColor(sampleHit.textureCoord), Is.EqualTo(sampled));
+                var next = centre + Vector2.up * travel * .55f;
+                Assert.That(model.Raycast(camera.ScreenPointToRay(next), out var nextHit, 100), Is.True);
+                Color32 ground = surface.SampleColor(nextHit.textureCoord);
+                yield return Send(mouse, next, true);
+                yield return Send(mouse, next, false);
+                var deposit = surface.SampleColor(nextHit.textureCoord);
+                Assert.That(deposit.g, Is.LessThan(ground.g), "Next gesture must paint with the sampled terracotta.");
+                surface.Undo();
+                Assert.That(surface.SampleColor(nextHit.textureCoord), Is.EqualTo(ground));
                 surface.Undo();
                 Assert.That(surface.CanUndo, Is.False);
                 var restored = surface.ReadPixels();
@@ -92,7 +138,7 @@ namespace MiniatureStudio.Tests
 
         static IEnumerator Send(Mouse mouse, Vector2 position, bool pressed)
         {
-            var state = new MouseState { position = position }.WithButton(MouseButton.Left, pressed);
+            var state = new MouseState { position = position }.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left, pressed);
             InputSystem.QueueStateEvent(mouse, state);
             yield return null;
             yield return null;

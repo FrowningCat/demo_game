@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -9,9 +10,14 @@ namespace MiniatureStudio
         const float RailWidth = 264;
         PaintSurface surface;
         readonly VisualElement root, rail, cursor, swatches;
-        readonly Label pigmentLabel, message;
+        readonly Label pigmentLabel, message, recentTitle;
         readonly Button undo, redo, shieldButton, sphereButton;
+        readonly Button dropper;
+        readonly VisualElement preview, recentRow;
+        readonly List<Color32> recent = new();
+        readonly ColourPicker picker;
         Button selected;
+        public bool Sampling { get; private set; }
         public float Radius { get; private set; } = 0.045f;
         // Each sample leaves a partial coat even at full flow. Extra passes build on it.
         public float DepositPerStamp { get; private set; } = 0.20f;
@@ -46,6 +52,7 @@ namespace MiniatureStudio
             pigmentLabel = new Label();
             string[] colors = { "BD533D", "E79C68", "ECD69A", "BABC80", "67998F", "588CAE", "7377AD", "A87B9F", "F1EDE5", "B6B7BB", "727982", "343944" };
             string[] names = { "Терракота", "Охра", "Песок", "Шалфей", "Нефрит", "Лазурь", "Индиго", "Вереск", "Мел", "Серебро", "Графит", "Уголь" };
+            preview = new VisualElement { name = "current-pigment" };
             for (int i = 0; i < colors.Length; i++)
             {
                 string hex = colors[i], name = names[i];
@@ -53,12 +60,24 @@ namespace MiniatureStudio
                 var swatch = new Button { tooltip = name };
                 swatch.AddToClassList("swatch");
                 swatch.style.backgroundColor = color;
-                swatch.clicked += () => Select(swatch, color, name, hex);
+                swatch.clicked += () => Select(swatch, color, name);
                 swatches.Add(swatch);
-                if (i == 0) Select(swatch, color, name, hex);
+                if (i == 0) Select(swatch, color, name);
             }
             pigmentLabel.AddToClassList("pigment");
-            body.Add(pigmentLabel);
+            var current = Row(body, "current-colour");
+            current.Add(preview);
+            current.Add(pigmentLabel);
+            var custom = new Foldout { text = "Свой цвет", value = false, name = "custom-colour" };
+            body.Add(custom);
+            picker = new ColourPicker(custom, color => Select(null, color, "Свой цвет", false));
+            picker.SetColor(Pigment);
+            dropper = ActionButton(body, "Пипетка (I)", () => SetSampling(!Sampling));
+            dropper.name = "eyedropper";
+            recentTitle = AddLabel(body, "Недавние цвета", "pigment");
+            recentTitle.style.display = DisplayStyle.None;
+            recentRow = Row(body, "swatches");
+            recentRow.tooltip = "Недавние цвета";
             AddLabel(body, "Кисть", "section");
             SliderControl(body, "Размер", 1, 16, 5, " ед.", v => Radius = v * 0.009f);
             SliderControl(body, "Подача краски", 1, 100, 100, "%", v => DepositPerStamp = 0.20f * v / 100f);
@@ -112,20 +131,63 @@ namespace MiniatureStudio
             body.Add(slider);
         }
 
-        void Select(Button swatch, Color color, string name, string hex)
+        void Select(Button swatch, Color color, string name, bool syncPicker = true)
         {
             selected?.RemoveFromClassList("selected");
             selected = swatch;
-            selected.AddToClassList("selected");
+            selected?.AddToClassList("selected");
             Pigment = color;
-            pigmentLabel.text = name + "   ·   #" + hex;
+            pigmentLabel.text = name + "   ·   #" + ColorUtility.ToHtmlStringRGB(color);
+            preview.style.backgroundColor = color;
+            if (syncPicker) picker?.SetColor(color);
+            if (Sampling) SetSampling(false);
         }
+
+        public void SetSampling(bool active)
+        {
+            Sampling = active;
+            dropper.EnableInClassList("primary", active);
+            dropper.text = active ? "Выбери цвет на модели · Esc" : "Пипетка (I)";
+        }
+
+        public void UseSample(Color color)
+        {
+            Select(null, color, "С модели");
+            RememberPigment();
+        }
+
+        public void RememberPigment()
+        {
+            Color32 color = Pigment;
+            if (recent.Count > 0 && recent[0].Equals(color)) return;
+            recent.Remove(color);
+            recent.Insert(0, color);
+            if (recent.Count > 6) recent.RemoveAt(recent.Count - 1);
+            bool recentSelected = selected != null && selected.parent == recentRow;
+            recentTitle.style.display = DisplayStyle.Flex;
+            recentRow.Clear();
+            foreach (Color32 entry in recent)
+            {
+                var button = new Button { tooltip = "#" + ColorUtility.ToHtmlStringRGB(entry) };
+                button.AddToClassList("swatch");
+                button.style.backgroundColor = (Color)entry;
+                button.clicked += () => Select(button, entry, "Недавний");
+                recentRow.Add(button);
+                if (recentSelected && entry.Equals(color))
+                {
+                    selected = button;
+                    button.AddToClassList("selected");
+                }
+            }
+        }
+
+        public void Dispose() => picker.Dispose();
 
         public void ShowCursor(Vector2 mouse, float radius, bool visible)
         {
             cursor.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (!visible) return;
-            radius /= PixelScale;
+            radius = Sampling ? 4f : radius / PixelScale;
             cursor.style.width = radius * 2;
             cursor.style.height = radius * 2;
             cursor.style.left = mouse.x / PixelScale - radius;
@@ -135,6 +197,7 @@ namespace MiniatureStudio
         public void SetSurface(PaintSurface target)
         {
             surface = target;
+            SetSampling(false);
             shieldButton.EnableInClassList("primary", target.Model == StudioModel.Shield);
             sphereButton.EnableInClassList("primary", target.Model == StudioModel.Sphere);
             Status("");

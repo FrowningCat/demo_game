@@ -143,14 +143,23 @@ namespace MiniatureStudio
             bool hit = Physics.Raycast(view.ScreenPointToRay(point), out RaycastHit contact, 100) && contact.collider == model;
             float pixels = hit ? ScreenRadius(contact.point) : 1;
             panel.ShowCursor(point, pixels, hit && overScene && !rotating);
-            if (mouse.leftButton.wasPressedThisFrame) dragging = overScene && !rotating;
+            var keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.iKey.wasPressedThisFrame && !dragging)
+                panel.SetSampling(!panel.Sampling);
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && panel.Sampling)
+                panel.SetSampling(false);
+            if (mouse.leftButton.wasPressedThisFrame)
+            {
+                dragging = overScene && !rotating && !panel.Sampling;
+                if (panel.Sampling && overScene && !rotating && hit)
+                    panel.UseSample(paint.SampleColor(contact.textureCoord));
+            }
             if (dragging && (mouse.leftButton.isPressed || mouse.leftButton.wasReleasedThisFrame) && overScene && !rotating)
             {
                 SamplePath(point, hit ? pixels : ScreenRadius(model.transform.position));
             }
             else previousPoint = null;
             if (!mouse.leftButton.isPressed || rotating) EndStroke();
-            var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.ctrlKey.isPressed && !dragging)
             {
                 if (keyboard.zKey.wasPressedThisFrame)
@@ -194,8 +203,11 @@ namespace MiniatureStudio
         {
             // Raycast all intermediate samples so an empty interval or a hidden part cannot bridge two hits.
             if (Physics.Raycast(view.ScreenPointToRay(point), out var hit, 100) && hit.collider == model)
+            {
+                panel.RememberPigment();
                 paint.Stamp(model.transform.InverseTransformPoint(hit.point), panel.Radius, panel.Pigment,
                     panel.DepositPerStamp, panel.Softness, model.transform.InverseTransformDirection(hit.normal));
+            }
         }
 
         void EndStroke()
@@ -224,6 +236,7 @@ namespace MiniatureStudio
 
         void OnDestroy()
         {
+            panel?.Dispose();
             spherePaint?.Dispose();
             shieldPaint?.Dispose();
             if (shieldMesh != null) Destroy(shieldMesh);

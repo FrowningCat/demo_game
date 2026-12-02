@@ -133,6 +133,26 @@ namespace MiniatureStudio
             from.RemoveAt(last);
         }
 
+        public Color32 SampleColor(Vector2 uv)
+        {
+            ApplyStroke();
+            int x = Mathf.Clamp(Mathf.FloorToInt(uv.x * Texture.width), 0, Texture.width - 1);
+            int y = Mathf.Clamp(Mathf.FloorToInt(uv.y * Texture.height), 0, Texture.height - 1);
+            var pixel = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            try
+            {
+                RenderTexture.active = Texture;
+                pixel.ReadPixels(new Rect(x, y, 1, 1), 0, 0, false);
+                return pixel.GetPixel(0, 0);
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                UnityEngine.Object.Destroy(pixel);
+            }
+        }
+
         public Texture2D ReadPixels()
         {
             var previous = RenderTexture.active;
