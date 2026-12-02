@@ -47,7 +47,7 @@ namespace MiniatureStudio
         }
 
         internal void Stamp(Vector3 localPoint, float radius, Color pigment, float opacity,
-            float softness, Vector3 localNormal)
+            float softness, Vector3 localNormal, bool flat = false, Vector3 widthAxis = default)
         {
             if (radius <= 0 || opacity <= 0) return;
             commands.Clear();
@@ -60,6 +60,8 @@ namespace MiniatureStudio
             }
             properties.SetVector("_Centre", localPoint);
             properties.SetVector("_HitNormal", localNormal.normalized);
+            properties.SetVector("_WidthAxis", widthAxis);
+            properties.SetFloat("_Flat", flat ? 1f : 0f);
             properties.SetFloat("_Radius", radius);
             properties.SetFloat("_Softness", Mathf.Clamp01(softness));
             properties.SetFloat("_Opacity", Mathf.Clamp01(opacity));

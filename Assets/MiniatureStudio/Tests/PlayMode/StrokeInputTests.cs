@@ -116,6 +116,39 @@ namespace MiniatureStudio.Tests
                 var restored = surface.ReadPixels();
                 try { CollectionAssert.AreEqual(original.GetRawTextureData(), restored.GetRawTextureData()); }
                 finally { Object.Destroy(restored); }
+
+                var axis = Vector3.ProjectOnPlane(camera.transform.right * .8f - camera.transform.up * .6f,
+                    sampleHit.normal).normalized;
+                var across = Vector3.Cross(sampleHit.normal, axis);
+                float halfRadius = .045f * model.transform.lossyScale.x * .60f;
+                var wide = camera.WorldToScreenPoint(sampleHit.point + axis * halfRadius);
+                var narrow = camera.WorldToScreenPoint(sampleHit.point + across * halfRadius);
+                Assert.That(model.Raycast(camera.ScreenPointToRay(wide), out var wideHit, 100), Is.True);
+                Assert.That(model.Raycast(camera.ScreenPointToRay(narrow), out var narrowHit, 100), Is.True);
+                foreach (string shape in new[] { "Round", "Flat", "Liner" })
+                {
+                    var button = root.Q<Button>(shape);
+                    using (var submit = NavigationSubmitEvent.GetPooled())
+                    {
+                        submit.target = button;
+                        button.SendEvent(submit);
+                    }
+                    var baseline = surface.SampleColor(sampleHit.textureCoord);
+                    yield return Send(mouse, centre, true);
+                    var tool = GameObject.Find("Studio paintbrush");
+                    Assert.That(tool, Is.Not.Null, shape);
+                    Assert.That(tool.GetComponent<MeshFilter>().sharedMesh.name, Does.StartWith(shape));
+                    Assert.That(Vector3.Distance(tool.transform.position, sampleHit.point), Is.LessThan(.005f));
+                    if (!string.IsNullOrEmpty(artifacts) && shape == "Flat")
+                        CaptureBrush(camera, System.IO.Path.Combine(artifacts, "FlatBrush.png"));
+                    yield return Send(mouse, centre, false);
+                    Assert.That(surface.SampleColor(sampleHit.textureCoord), Is.Not.EqualTo(baseline), shape);
+                    Assert.That(surface.SampleColor(wideHit.textureCoord).Equals(baseline), Is.EqualTo(shape == "Liner"), shape);
+                    Assert.That(surface.SampleColor(narrowHit.textureCoord).Equals(baseline), Is.EqualTo(shape != "Round"), shape);
+                    surface.Undo();
+                }
+                yield return Send(mouse, miss, false);
+                Assert.That(GameObject.Find("Studio paintbrush"), Is.Null, "Brush hidden off the model");
             }
             finally
             {
@@ -125,6 +158,29 @@ namespace MiniatureStudio.Tests
 #if UNITY_EDITOR
                 settings.editorInputBehaviorInPlayMode = oldRouting;
 #endif
+            }
+        }
+
+        static void CaptureBrush(Camera camera, string path)
+        {
+            var previous = RenderTexture.active;
+            var previousTarget = camera.targetTexture;
+            var target = RenderTexture.GetTemporary(Screen.width, Screen.height, 24);
+            var frame = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+            try
+            {
+                camera.targetTexture = target;
+                camera.Render();
+                RenderTexture.active = target;
+                frame.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                System.IO.File.WriteAllBytes(path, frame.EncodeToPNG());
+            }
+            finally
+            {
+                camera.targetTexture = previousTarget;
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(frame);
             }
         }
 

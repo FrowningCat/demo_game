@@ -18,6 +18,7 @@ namespace MiniatureStudio
         readonly ColourPicker picker;
         Button selected;
         public bool Sampling { get; private set; }
+        public BrushShape Shape { get; private set; }
         public float Radius { get; private set; } = 0.045f;
         // Each sample leaves a partial coat even at full flow. Extra passes build on it.
         public float DepositPerStamp { get; private set; } = 0.20f;
@@ -47,6 +48,24 @@ namespace MiniatureStudio
             var models = Row(body, "actions");
             shieldButton = ActionButton(models, "Щит", () => selectModel(StudioModel.Shield));
             sphereButton = ActionButton(models, "Сфера", () => selectModel(StudioModel.Sphere));
+            AddLabel(body, "Форма кисти", "section");
+            var brushes = Row(body, "actions");
+            void BrushButton(BrushShape shape, string title, string hint)
+            {
+                var button = ActionButton(brushes, title, () =>
+                {
+                    Shape = shape;
+                    SetSampling(false);
+                    foreach (var item in brushes.Children())
+                        item.EnableInClassList("primary", item.name == shape.ToString());
+                });
+                button.name = shape.ToString();
+                button.tooltip = hint;
+                button.EnableInClassList("primary", Shape == shape);
+            }
+            BrushButton(BrushShape.Round, "Круглая", "Ровный круглый мазок");
+            BrushButton(BrushShape.Flat, "Плоская", "Широкая кромка для полос и заливки");
+            BrushButton(BrushShape.Liner, "Лайнер", "Тонкий длинный ворс для контуров");
             AddLabel(body, "Цвет кисти", "section");
             swatches = Row(body, "swatches");
             pigmentLabel = new Label();

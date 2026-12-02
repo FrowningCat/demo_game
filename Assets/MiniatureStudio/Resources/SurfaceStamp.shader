@@ -17,7 +17,8 @@ Shader "MiniatureStudio/SurfaceStamp"
             #pragma fragment Frag
             #include "UnityCG.cginc"
 
-            float4 _Centre, _HitNormal;
+            float4 _Centre, _HitNormal, _WidthAxis;
+            float _Flat;
             float _Radius, _Softness, _Opacity;
             struct Attributes { float4 position : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; };
             struct Varyings { float4 clip : SV_POSITION; float3 surface : TEXCOORD0; float3 normal : TEXCOORD1; };
@@ -36,7 +37,14 @@ Shader "MiniatureStudio/SurfaceStamp"
 
             float4 Frag(Varyings i) : SV_Target
             {
-                float d = distance(i.surface, _Centre.xyz) / _Radius;
+                float3 offset = (i.surface - _Centre.xyz) / _Radius;
+                float d = length(offset);
+                if (_Flat > 0.5)
+                {
+                    float narrow = dot(offset, cross(_HitNormal.xyz, _WidthAxis.xyz));
+                    float wide = dot(offset, _WidthAxis.xyz);
+                    d = max(d, length(float2(wide, narrow / 0.32)));
+                }
                 clip(1 - d);
                 // A large brush near a thin rim must not stain the back of the shield.
                 clip(dot(i.normal, _HitNormal.xyz) + 0.001);

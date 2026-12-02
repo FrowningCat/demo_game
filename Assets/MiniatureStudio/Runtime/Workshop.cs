@@ -17,6 +17,8 @@ namespace MiniatureStudio
         PaintSurface spherePaint, shieldPaint;
         PaintSurface paint;
         WorkshopPanel panel;
+        StudioBrush brush;
+        bool cursorHidden;
         Material clay, stand, trim;
         PanelSettings settings;
         GameObject display;
@@ -31,6 +33,7 @@ namespace MiniatureStudio
             view = GetComponent<Camera>();
             orbit = new StudioCamera(view);
             display = new GameObject("Studio display");
+            brush = new StudioBrush(display.transform, surfaceTemplate);
             var key = RenderSettings.sun ?? FindAnyObjectByType<Light>();
             if (key != null)
             {
@@ -130,7 +133,7 @@ namespace MiniatureStudio
             if (panel == null) return;
             Resize();
             var mouse = Mouse.current;
-            if (mouse == null) return;
+            if (mouse == null) { HideBrush(); return; }
             var point = mouse.position.ReadValue();
             bool overScene = point.x >= 0 && point.x < Screen.width - panel.WidthPixels &&
                 point.y >= 0 && point.y < Screen.height;
@@ -142,7 +145,6 @@ namespace MiniatureStudio
 
             bool hit = Physics.Raycast(view.ScreenPointToRay(point), out RaycastHit contact, 100) && contact.collider == model;
             float pixels = hit ? ScreenRadius(contact.point) : 1;
-            panel.ShowCursor(point, pixels, hit && overScene && !rotating);
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.iKey.wasPressedThisFrame && !dragging)
                 panel.SetSampling(!panel.Sampling);
@@ -160,6 +162,15 @@ namespace MiniatureStudio
             }
             else previousPoint = null;
             if (!mouse.leftButton.isPressed || rotating) EndStroke();
+            bool hovering = hit && overScene && !rotating && (Application.isFocused || Application.isBatchMode);
+            panel.ShowCursor(point, pixels, hovering && panel.Sampling);
+            if (hovering && !panel.Sampling)
+            {
+                brush.Show(contact, view.transform, panel.Shape, panel.Radius * model.transform.lossyScale.x,
+                    panel.Pigment, dragging);
+                if (UnityEngine.Cursor.visible) { UnityEngine.Cursor.visible = false; cursorHidden = true; }
+            }
+            else HideBrush();
             if (keyboard != null && keyboard.ctrlKey.isPressed && !dragging)
             {
                 if (keyboard.zKey.wasPressedThisFrame)
@@ -175,7 +186,7 @@ namespace MiniatureStudio
 
         float ScreenRadius(Vector3 at)
         {
-            float radius = panel.Radius * model.transform.lossyScale.x;
+            float radius = EffectiveRadius * model.transform.lossyScale.x;
             return Vector3.Distance(view.WorldToScreenPoint(at), view.WorldToScreenPoint(at + view.transform.right * radius));
         }
 
@@ -184,7 +195,7 @@ namespace MiniatureStudio
             if (previousPoint.HasValue)
             {
                 Vector2 from = previousPoint.Value;
-                float steps = Vector2.Distance(from, point) / Mathf.Max(1f, radiusPixels * StampSpacing);
+                float steps = Vector2.Distance(from, point) / Mathf.Max(.5f, radiusPixels * StampSpacing);
                 float total = steps + spacingRemainder;
                 int count = Mathf.FloorToInt(total);
                 for (int i = 1; i <= count; i++)
@@ -205,8 +216,10 @@ namespace MiniatureStudio
             if (Physics.Raycast(view.ScreenPointToRay(point), out var hit, 100) && hit.collider == model)
             {
                 panel.RememberPigment();
-                paint.Stamp(model.transform.InverseTransformPoint(hit.point), panel.Radius, panel.Pigment,
-                    panel.DepositPerStamp, panel.Softness, model.transform.InverseTransformDirection(hit.normal));
+                var width = StudioBrush.WidthAxis(view.transform, hit.normal);
+                paint.Stamp(model.transform.InverseTransformPoint(hit.point), EffectiveRadius, panel.Pigment,
+                    panel.DepositPerStamp, panel.Softness, model.transform.InverseTransformDirection(hit.normal),
+                    panel.Shape == BrushShape.Flat, model.transform.InverseTransformDirection(width));
             }
         }
 
@@ -217,7 +230,16 @@ namespace MiniatureStudio
             dragging = false;
         }
 
-        void OnApplicationFocus(bool focused) { if (!focused) { EndStroke(); rotating = false; } }
+        float EffectiveRadius => panel.Radius * (panel.Shape == BrushShape.Liner ? .32f : 1f);
+
+        void HideBrush()
+        {
+            brush?.Hide();
+            if (cursorHidden) { UnityEngine.Cursor.visible = true; cursorHidden = false; }
+        }
+
+        void OnDisable() => HideBrush();
+        void OnApplicationFocus(bool focused) { if (!focused) { EndStroke(); rotating = false; HideBrush(); } }
 
         void Save()
         {
@@ -237,6 +259,7 @@ namespace MiniatureStudio
         void OnDestroy()
         {
             panel?.Dispose();
+            brush?.Dispose();
             spherePaint?.Dispose();
             shieldPaint?.Dispose();
             if (shieldMesh != null) Destroy(shieldMesh);
