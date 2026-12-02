@@ -16,6 +16,7 @@ namespace MiniatureStudio.Tests
             yield return null;
             var workshop = Object.FindAnyObjectByType<Workshop>();
             Assert.That(workshop, Is.Not.Null);
+            workshop.SelectModel(StudioModel.Sphere);
             var paint = workshop.Surface;
             Assert.That(paint, Is.Not.Null);
             var model = GameObject.Find("Painting sphere").GetComponent<MeshFilter>().sharedMesh;
@@ -48,6 +49,82 @@ namespace MiniatureStudio.Tests
                 File.WriteAllBytes(path, new byte[32]);
                 Assert.Throws<InvalidDataException>(() => PaintFile.Load(path, paint));
                 Assert.That(Pixel(paint, uv), Is.EqualTo(restored));
+            }
+            finally { if (File.Exists(path)) File.Delete(path); }
+        }
+
+        [UnityTest]
+        public IEnumerator ShieldReliefSoftnessAndModelIsolation()
+        {
+            yield return SceneManager.LoadSceneAsync("SampleScene");
+            yield return null;
+            var workshop = Object.FindAnyObjectByType<Workshop>();
+            var paint = workshop.Surface;
+            Assert.That(paint.Model, Is.EqualTo(StudioModel.Shield));
+            var model = GameObject.Find("Compass shield").GetComponent<MeshCollider>();
+
+            RaycastHit Hit(float x, float y, bool back = false)
+            {
+                var origin = model.transform.TransformPoint(new Vector3(x, y, back ? 2 : -2));
+                var direction = model.transform.TransformDirection(back ? Vector3.back : Vector3.forward);
+                Assert.That(model.Raycast(new Ray(origin, direction), out var hit, 10), Is.True);
+                return hit;
+            }
+
+            var emblem = Hit(0, .003f);
+            var border = Hit(.333f, 0);
+            var groove = Hit(.306f, 0);
+            Assert.That(emblem.point.z, Is.LessThan(groove.point.z - .08f));
+            Assert.That(border.point.z, Is.LessThan(groove.point.z - .015f));
+            var opposite = Hit(.333f, 0, true);
+            var ground = Pixel(paint, opposite.textureCoord);
+            void Stamp(RaycastHit hit, float radius, float opacity, float softness)
+            {
+                paint.Dab(model.transform.InverseTransformPoint(hit.point), radius, Color.red, opacity,
+                    softness, model.transform.InverseTransformDirection(hit.normal));
+            }
+            foreach (var hit in new[] { emblem, groove, border })
+            {
+                Stamp(hit, .14f, 1, .2f);
+                paint.FinishStroke();
+                Assert.That(Pixel(paint, hit.textureCoord).g, Is.LessThan(15));
+            }
+            Assert.That(Pixel(paint, opposite.textureCoord), Is.EqualTo(ground), "Bleed to back face");
+
+            var field = Hit(0, .30f);
+            var edge = Hit(.036f, .30f);
+            Stamp(field, .05f, 1, 0);
+            paint.FinishStroke();
+            var hard = Pixel(paint, edge.textureCoord);
+            paint.Undo();
+            Stamp(field, .05f, 1, 1);
+            paint.FinishStroke();
+            var soft = Pixel(paint, edge.textureCoord);
+            Assert.That(soft.g, Is.GreaterThan(hard.g + 25));
+            paint.Undo();
+            Stamp(field, .05f, .42f, .2f);
+            var single = Pixel(paint, field.textureCoord);
+            Stamp(field, .05f, .42f, .2f);
+            Assert.That(Pixel(paint, field.textureCoord), Is.EqualTo(single), "Same stroke");
+            paint.FinishStroke();
+            Stamp(field, .05f, .42f, .2f);
+            paint.FinishStroke();
+            var twice = Pixel(paint, field.textureCoord);
+            Assert.That(twice.g, Is.LessThan(single.g - 8), "New glaze");
+
+            var path = Path.Combine(Application.temporaryCachePath, System.Guid.NewGuid() + ".mspaint");
+            try
+            {
+                PaintFile.Save(path, paint);
+                workshop.SelectModel(StudioModel.Sphere);
+                Assert.That(workshop.Surface.CanUndo, Is.False);
+                Assert.Throws<InvalidDataException>(() => PaintFile.Load(path, workshop.Surface));
+                workshop.SelectModel(StudioModel.Shield);
+                Assert.That(workshop.Surface.CanUndo, Is.True);
+                Assert.That(Pixel(workshop.Surface, field.textureCoord), Is.EqualTo(twice));
+                paint.Clear();
+                PaintFile.Load(path, paint);
+                Assert.That(Mathf.Abs(Pixel(paint, field.textureCoord).g - twice.g), Is.LessThanOrEqualTo(2));
             }
             finally { if (File.Exists(path)) File.Delete(path); }
         }

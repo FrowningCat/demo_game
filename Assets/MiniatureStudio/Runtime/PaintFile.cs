@@ -5,12 +5,17 @@ using UnityEngine;
 
 namespace MiniatureStudio
 {
+    public enum StudioModel { Sphere, Shield }
+
     public static class PaintFile
     {
         // The header identifies both the layout revision and the built-in model.
-        const string Signature = "MS01SPH1";
+        static string Signature(StudioModel model) => model == StudioModel.Shield ? "MS01SHD1" : "MS01SPH1";
         const int MaxBytes = 6 * 1024 * 1024;
         public static string DefaultPath => Path.Combine(Application.persistentDataPath, "workshop.mspaint");
+
+        public static string PathFor(StudioModel model) => model == StudioModel.Shield
+            ? Path.Combine(Application.persistentDataPath, "shield.mspaint") : DefaultPath;
 
         public static void Save(string path, PaintSurface surface)
         {
@@ -25,7 +30,7 @@ namespace MiniatureStudio
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var writer = new BinaryWriter(stream))
                 {
-                    writer.Write(Encoding.ASCII.GetBytes(Signature));
+                    writer.Write(Encoding.ASCII.GetBytes(Signature(surface.Model)));
                     writer.Write(png.Length);
                     writer.Write(png);
                     stream.Flush(true);
@@ -40,8 +45,9 @@ namespace MiniatureStudio
         {
             using var stream = File.OpenRead(path);
             using var reader = new BinaryReader(stream);
-            string signature = Encoding.ASCII.GetString(reader.ReadBytes(Signature.Length));
-            if (signature != Signature) throw new InvalidDataException("Неизвестный формат или модель.");
+            string expected = Signature(target.Model);
+            string signature = Encoding.ASCII.GetString(reader.ReadBytes(expected.Length));
+            if (signature != expected) throw new InvalidDataException("Неизвестный формат или модель.");
             int size = reader.ReadInt32();
             if (size < 33 || size > MaxBytes || size != stream.Length - stream.Position)
                 throw new InvalidDataException("Неверная длина изображения.");

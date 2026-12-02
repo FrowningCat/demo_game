@@ -7,18 +7,19 @@ namespace MiniatureStudio
     internal sealed class WorkshopPanel
     {
         const float RailWidth = 264;
-        readonly PaintSurface surface;
+        PaintSurface surface;
         readonly VisualElement root, rail, cursor, swatches;
         readonly Label pigmentLabel, message;
-        readonly Button undo, redo;
+        readonly Button undo, redo, shieldButton, sphereButton;
         Button selected;
         public float Radius { get; private set; } = 0.045f;
         public float Opacity { get; private set; } = 1;
+        public float Softness { get; private set; } = 0.35f;
         public Color Pigment { get; private set; }
         public float PixelScale { get; set; } = 1;
         public float WidthPixels => RailWidth * PixelScale;
 
-        public WorkshopPanel(VisualElement root, PaintSurface surface, Action save, Action load)
+        public WorkshopPanel(VisualElement root, PaintSurface surface, Action<StudioModel> selectModel, Action save, Action load)
         {
             this.root = root;
             this.surface = surface;
@@ -35,6 +36,10 @@ namespace MiniatureStudio
             var body = scroll.contentContainer;
             body.AddToClassList("body");
             AddLabel(body, "Мастерская", "title");
+            AddLabel(body, "Модель", "section");
+            var models = Row(body, "actions");
+            shieldButton = ActionButton(models, "Щит", () => selectModel(StudioModel.Shield));
+            sphereButton = ActionButton(models, "Сфера", () => selectModel(StudioModel.Sphere));
             AddLabel(body, "Цвет кисти", "section");
             swatches = Row(body, "swatches");
             pigmentLabel = new Label();
@@ -56,11 +61,12 @@ namespace MiniatureStudio
             AddLabel(body, "Кисть", "section");
             SliderControl(body, "Размер", 1, 16, 5, " ед.", v => Radius = v * 0.009f);
             SliderControl(body, "Прозрачность", 1, 100, 100, "%", v => Opacity = v / 100f);
+            SliderControl(body, "Мягкость", 0, 100, 35, "%", v => Softness = v / 100f);
             AddLabel(body, "История", "section");
             var history = Row(body, "actions");
-            undo = ActionButton(history, "Отменить", surface.Undo);
-            redo = ActionButton(history, "Повторить", surface.Redo);
-            ActionButton(body, "Очистить поверхность", surface.Clear);
+            undo = ActionButton(history, "Отменить", () => this.surface.Undo());
+            redo = ActionButton(history, "Повторить", () => this.surface.Redo());
+            ActionButton(body, "Очистить поверхность", () => this.surface.Clear());
             AddLabel(body, "Работа", "section");
             var files = Row(body, "actions");
             ActionButton(files, "Сохранить", save).AddToClassList("primary");
@@ -123,6 +129,15 @@ namespace MiniatureStudio
             cursor.style.height = radius * 2;
             cursor.style.left = mouse.x / PixelScale - radius;
             cursor.style.top = (Screen.height - mouse.y) / PixelScale - radius;
+        }
+
+        public void SetSurface(PaintSurface target)
+        {
+            surface = target;
+            shieldButton.EnableInClassList("primary", target.Model == StudioModel.Shield);
+            sphereButton.EnableInClassList("primary", target.Model == StudioModel.Sphere);
+            Status("");
+            Refresh();
         }
 
         public void Refresh()

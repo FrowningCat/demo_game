@@ -8,12 +8,16 @@ namespace MiniatureStudio
     public sealed class PaintSurface : IDisposable
     {
         public const int Resolution = 1024;
-        public static readonly Color Ground = new Color32(170, 172, 177, 255);
+        public static readonly Color Ground = new Color32(166, 162, 155, 255);
         const int HistoryLimit = 12;
         readonly List<RenderTexture> undo = new();
         readonly List<RenderTexture> redo = new();
         readonly Mesh mesh;
         readonly Material stamp;
+        readonly RenderTexture coverage;
+        bool pending;
+        Color strokeColor;
+        public StudioModel Model { get; }
         readonly CommandBuffer commands = new() { name = "Miniature brush" };
         readonly MaterialPropertyBlock properties = new();
         RenderTexture before;
@@ -21,34 +25,63 @@ namespace MiniatureStudio
         public bool CanUndo => undo.Count > 0;
         public bool CanRedo => redo.Count > 0;
 
-        public PaintSurface(Mesh mesh)
+        public PaintSurface(Mesh mesh, StudioModel model = StudioModel.Sphere)
         {
             this.mesh = mesh;
+            Model = model;
             stamp = new Material(Resources.Load<Shader>("SurfaceStamp"));
             Texture = new RenderTexture(Resolution, Resolution, 0, RenderTextureFormat.ARGB32,
                 RenderTextureReadWrite.sRGB) { name = "Paint", wrapMode = TextureWrapMode.Clamp };
             Texture.Create();
+            coverage = new RenderTexture(Resolution, Resolution, 0, RenderTextureFormat.R8,
+                RenderTextureReadWrite.Linear) { name = "Stroke coverage", wrapMode = TextureWrapMode.Clamp };
+            coverage.Create();
             FillGround();
         }
 
-        public void Dab(Vector3 localPoint, float radius, Color pigment, float opacity)
+        public void Dab(Vector3 localPoint, float radius, Color pigment, float opacity,
+            float softness = 0.18f, Vector3 localNormal = default)
+        {
+            Stamp(localPoint, radius, pigment, opacity, softness, localNormal);
+            ApplyStroke();
+        }
+
+        internal void Stamp(Vector3 localPoint, float radius, Color pigment, float opacity,
+            float softness, Vector3 localNormal)
         {
             if (radius <= 0 || opacity <= 0) return;
-            before ??= Snapshot();
-            var color = QualitySettings.activeColorSpace == ColorSpace.Linear ? pigment.linear : pigment;
-            color.a = Mathf.Clamp01(opacity);
-            properties.SetVector("_Centre", localPoint);
-            properties.SetFloat("_Radius", radius);
-            properties.SetVector("_Pigment", color);
             commands.Clear();
-            commands.SetRenderTarget(Texture, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
+            if (before == null)
+            {
+                before = Snapshot();
+                strokeColor = QualitySettings.activeColorSpace == ColorSpace.Linear ? pigment.linear : pigment;
+                commands.SetRenderTarget(coverage);
+                commands.ClearRenderTarget(false, true, Color.clear);
+            }
+            properties.SetVector("_Centre", localPoint);
+            properties.SetVector("_HitNormal", localNormal.normalized);
+            properties.SetFloat("_Radius", radius);
+            properties.SetFloat("_Softness", Mathf.Clamp01(softness));
+            properties.SetFloat("_Opacity", Mathf.Clamp01(opacity));
+            commands.SetRenderTarget(coverage, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store);
             commands.DrawMesh(mesh, Matrix4x4.identity, stamp, 0, 0, properties);
             Graphics.ExecuteCommandBuffer(commands);
+            pending = true;
+        }
+
+        internal void ApplyStroke()
+        {
+            if (!pending) return;
+            stamp.SetVector("_Pigment", strokeColor);
+            stamp.SetTexture("_Coverage", coverage);
+            Graphics.Blit(before, Texture, stamp, 1);
+            pending = false;
         }
 
         public void FinishStroke()
         {
             if (before == null) return;
+            ApplyStroke();
             ReleaseAll(redo);
             if (undo.Count == HistoryLimit)
             {
@@ -116,6 +149,7 @@ namespace MiniatureStudio
 
         public void LoadImage(Texture2D image)
         {
+            pending = false;
             Graphics.Blit(image, Texture);
             if (before != null) Release(before);
             before = null;
@@ -140,6 +174,7 @@ namespace MiniatureStudio
             ReleaseAll(undo);
             ReleaseAll(redo);
             if (before != null) Release(before);
+            Release(coverage);
             Release(Texture);
             commands.Release();
             UnityEngine.Object.Destroy(stamp);

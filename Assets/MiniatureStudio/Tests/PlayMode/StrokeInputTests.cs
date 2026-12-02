@@ -15,7 +15,9 @@ namespace MiniatureStudio.Tests
         {
             yield return SceneManager.LoadSceneAsync("SampleScene");
             yield return null;
-            var surface = Object.FindAnyObjectByType<Workshop>().Surface;
+            var workshop = Object.FindAnyObjectByType<Workshop>();
+            workshop.SelectModel(StudioModel.Sphere);
+            var surface = workshop.Surface;
             var model = GameObject.Find("Painting sphere").GetComponent<MeshCollider>();
             var camera = Camera.main;
             var centre = (Vector2)camera.WorldToScreenPoint(model.transform.position);

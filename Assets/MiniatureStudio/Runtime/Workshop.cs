@@ -12,7 +12,9 @@ namespace MiniatureStudio
         [SerializeField] Material surfaceTemplate;
         Camera view;
         StudioCamera orbit;
-        MeshCollider model;
+        MeshCollider model, sphereCollider, shieldCollider;
+        Mesh shieldMesh;
+        PaintSurface spherePaint, shieldPaint;
         PaintSurface paint;
         WorkshopPanel panel;
         Material clay, stand, trim;
@@ -26,24 +28,41 @@ namespace MiniatureStudio
         {
             view = GetComponent<Camera>();
             orbit = new StudioCamera(view);
-            var light = FindAnyObjectByType<Light>();
-            if (light != null)
-            {
-                light.transform.rotation = Quaternion.Euler(43, -30, 0);
-                light.color = Color.white;
-                light.intensity = 1.6f;
-            }
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.65f, 0.65f, 0.65f);
             display = new GameObject("Studio display");
+            var key = RenderSettings.sun ?? FindAnyObjectByType<Light>();
+            if (key != null)
+            {
+                key.transform.rotation = Quaternion.Euler(38, 38, 0);
+                key.color = new Color(1f, .97f, .93f);
+                key.intensity = 1.18f;
+            }
+            var fill = new GameObject("Studio fill").AddComponent<Light>();
+            fill.transform.SetParent(display.transform);
+            fill.type = LightType.Directional;
+            fill.transform.rotation = Quaternion.Euler(12, -65, 0);
+            fill.color = new Color(.90f, .95f, 1f);
+            fill.intensity = .48f;
+            fill.shadows = LightShadows.None;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(.55f, .57f, .60f);
+            RenderSettings.ambientEquatorColor = new Color(.43f, .43f, .43f);
+            RenderSettings.ambientGroundColor = new Color(.32f, .30f, .28f);
             var sphere = Part(PrimitiveType.Sphere, "Painting sphere", Vector3.zero, Vector3.one * 1.8f);
             var mesh = sphere.GetComponent<MeshFilter>().sharedMesh;
             sphere.GetComponent<Collider>().enabled = false;
-            model = sphere.AddComponent<MeshCollider>();
-            model.sharedMesh = mesh;
-            clay = MaterialFor(Color.white, 0.28f);
-            paint = new PaintSurface(mesh);
-            clay.SetTexture("_BaseMap", paint.Texture);
+            sphereCollider = sphere.AddComponent<MeshCollider>();
+            sphereCollider.sharedMesh = mesh;
+            spherePaint = new PaintSurface(mesh);
+            shieldMesh = ShieldMesh.Create();
+            var shield = new GameObject("Compass shield");
+            shield.transform.SetParent(display.transform, false);
+            shield.transform.localScale = Vector3.one * 1.8f;
+            shield.AddComponent<MeshFilter>().sharedMesh = shieldMesh;
+            shieldCollider = shield.AddComponent<MeshCollider>();
+            shieldCollider.sharedMesh = shieldMesh;
+            shieldPaint = new PaintSurface(shieldMesh, StudioModel.Shield);
+            clay = MaterialFor(Color.white, 0.34f);
+            shield.AddComponent<MeshRenderer>().sharedMaterial = clay;
             sphere.GetComponent<Renderer>().sharedMaterial = clay;
             stand = MaterialFor(new Color32(51, 56, 63, 255), 0.42f);
             trim = MaterialFor(new Color32(173, 147, 106, 255), 0.52f);
@@ -56,9 +75,22 @@ namespace MiniatureStudio
             settings.themeStyleSheet = Resources.Load<ThemeStyleSheet>("StudioTheme");
             var document = gameObject.AddComponent<UIDocument>();
             document.panelSettings = settings;
-            panel = new WorkshopPanel(document.rootVisualElement, paint, Save, Load);
+            panel = new WorkshopPanel(document.rootVisualElement, shieldPaint, SelectModel, Save, Load);
+            SelectModel(StudioModel.Shield);
             Resize();
             orbit.Move(Vector2.zero, 0, panel.WidthPixels);
+        }
+
+        public void SelectModel(StudioModel selection)
+        {
+            EndStroke();
+            bool shield = selection == StudioModel.Shield;
+            sphereCollider.gameObject.SetActive(!shield);
+            shieldCollider.gameObject.SetActive(shield);
+            model = shield ? shieldCollider : sphereCollider;
+            paint = shield ? shieldPaint : spherePaint;
+            clay.SetTexture("_BaseMap", paint.Texture);
+            panel.SetSurface(paint);
         }
 
         GameObject Part(PrimitiveType type, string label, Vector3 pos, Vector3 scale)
@@ -106,7 +138,7 @@ namespace MiniatureStudio
                 overScene ? Mathf.Sign(mouse.scroll.y.ReadValue()) * Mathf.Min(Mathf.Abs(mouse.scroll.y.ReadValue()), 1) : 0,
                 panel.WidthPixels);
 
-            bool hit = model.Raycast(view.ScreenPointToRay(point), out RaycastHit contact, 100);
+            bool hit = Physics.Raycast(view.ScreenPointToRay(point), out RaycastHit contact, 100) && contact.collider == model;
             float pixels = hit ? ScreenRadius(contact.point) : 1;
             panel.ShowCursor(point, pixels, hit && overScene && !rotating);
             if (mouse.leftButton.wasPressedThisFrame) dragging = overScene && !rotating;
@@ -134,6 +166,7 @@ namespace MiniatureStudio
                 if (keyboard.yKey.wasPressedThisFrame) paint.Redo();
                 if (keyboard.sKey.wasPressedThisFrame) Save();
             }
+            paint.ApplyStroke();
             panel.Refresh();
         }
 
@@ -147,7 +180,8 @@ namespace MiniatureStudio
         {
             // Raycast all intermediate samples so an empty interval or a hidden part cannot bridge two hits.
             if (Physics.Raycast(view.ScreenPointToRay(point), out var hit, 100) && hit.collider == model)
-                paint.Dab(model.transform.InverseTransformPoint(hit.point), panel.Radius, panel.Pigment, panel.Opacity);
+                paint.Stamp(model.transform.InverseTransformPoint(hit.point), panel.Radius, panel.Pigment,
+                    panel.Opacity, panel.Softness, model.transform.InverseTransformDirection(hit.normal));
         }
 
         void EndStroke()
@@ -162,21 +196,23 @@ namespace MiniatureStudio
         void Save()
         {
             EndStroke();
-            try { PaintFile.Save(PaintFile.DefaultPath, paint); panel.Status("Работа сохранена"); }
+            try { PaintFile.Save(PaintFile.PathFor(paint.Model), paint); panel.Status("Работа сохранена"); }
             catch (Exception e) { panel.Status("Ошибка сохранения: " + e.Message); }
         }
 
         void Load()
         {
             EndStroke();
-            try { PaintFile.Load(PaintFile.DefaultPath, paint); panel.Status("Работа загружена"); }
+            try { PaintFile.Load(PaintFile.PathFor(paint.Model), paint); panel.Status("Работа загружена"); }
             catch (System.IO.FileNotFoundException) { panel.Status("Сначала сохрани работу"); }
             catch (Exception e) { panel.Status("Ошибка загрузки: " + e.Message); }
         }
 
         void OnDestroy()
         {
-            paint?.Dispose();
+            spherePaint?.Dispose();
+            shieldPaint?.Dispose();
+            if (shieldMesh != null) Destroy(shieldMesh);
             if (display != null) Destroy(display);
             if (clay != null) Destroy(clay);
             if (stand != null) Destroy(stand);
