@@ -1,0 +1,8 @@
+{
+  "name": "MiniatureStudio.Runtime",
+  "rootNamespace": "MiniatureStudio",
+  "references": [
+    "Unity.InputSystem",
+    "Unity.RenderPipelines.Universal.Runtime"
+  ]
+}

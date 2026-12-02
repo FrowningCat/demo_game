@@ -1,0 +1,11 @@
+{
+  "name": "MiniatureStudio.PlayTests",
+  "references": [
+    "MiniatureStudio.Runtime",
+    "Unity.InputSystem"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false
+}
